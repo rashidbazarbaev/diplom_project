@@ -15,7 +15,9 @@ type RawData struct {
 }
 
 type MarketData struct {
+	ID        int64     `json:"id"`
 	Symbol    string    `json:"symbol"`
+	Source    string    `json:"source"`
 	Price     float64   `json:"price"`
 	Volume24h float64   `json:"volume_24h"`
 	Change24h float64   `json:"change_24h"`
