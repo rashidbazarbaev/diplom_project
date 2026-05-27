@@ -3,3 +3,5 @@ module diplom
 go 1.26.2
 
 require github.com/lib/pq v1.12.3
+
+require github.com/rabbitmq/amqp091-go v1.11.0 // indirect

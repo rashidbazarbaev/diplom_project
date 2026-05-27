@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"diplom/internal/collector"
+	"diplom/internal/queue"
 	"diplom/internal/storage"
 	"log"
 	"net/http"
@@ -13,11 +14,19 @@ import (
 func main() {
 	apiKey := os.Getenv("CRYPTOCOMPARE_API_KEY")
 	dbURL := os.Getenv("DATABASE_URL")
+	amqpURL := os.Getenv("RABBITMQ_URL")
+	queueName := os.Getenv("QUEUE_NAME")
 
 	repo, err := storage.NewPostgresRepo(dbURL)
 	if err != nil {
-		log.Fatalf("Ошибка подключения к БД: %v", err)
+		log.Fatalf("Ошибка БД: %v", err)
 	}
+
+	producer, err := queue.NewProducer(amqpURL, queueName)
+	if err != nil {
+		log.Fatalf("Ошибка RabbitMQ: %v", err)
+	}
+	defer producer.Close()
 
 	c := collector.NewCryptoCompare(apiKey, []string{"BTC", "ETH"})
 
@@ -29,17 +38,17 @@ func main() {
 		log.Fatal(http.ListenAndServe(":8080", nil))
 	}()
 
-	runCollect(c, repo)
+	runCollect(c, repo, producer)
 
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		runCollect(c, repo)
+		runCollect(c, repo, producer)
 	}
 }
 
-func runCollect(c *collector.CryptoCompareCollector, repo storage.Repository) {
+func runCollect(c *collector.CryptoCompareCollector, repo storage.Repository, producer *queue.Producer) {
 	ctx := context.Background()
 
 	data, err := c.Fetch()
@@ -53,6 +62,12 @@ func runCollect(c *collector.CryptoCompareCollector, repo storage.Repository) {
 			log.Printf("Ошибка сохранения %s: %v", d.Symbol, err)
 			continue
 		}
-		log.Printf("✓ %s: $%.2f — сохранено в БД", d.Symbol, d.Price)
+
+		if err := producer.Publish(ctx, d); err != nil {
+			log.Printf("Ошибка отправки в очередь %s: %v", d.Symbol, err)
+			continue
+		}
+
+		log.Printf("✓ %s: $%.2f — сохранено и отправлено в очередь", d.Symbol, d.Price)
 	}
 }
