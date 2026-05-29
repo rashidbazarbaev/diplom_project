@@ -33,7 +33,7 @@ func (c *CryptoCompareCollector) Fetch() ([]model.MarketData, error) {
 		return nil, err
 	}
 
-	req.Header.Set("authorization", "Apikey"+c.apiKey)
+	req.Header.Set("authorization", "Apikey "+c.apiKey)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -55,6 +55,7 @@ func (c *CryptoCompareCollector) Fetch() ([]model.MarketData, error) {
 		}
 		result = append(result, model.MarketData{
 			Symbol:    symbol,
+			Source:    "cryptocompare",
 			Price:     coinData.Price,
 			Volume24h: coinData.Volume24h,
 			Change24h: coinData.Change24h,

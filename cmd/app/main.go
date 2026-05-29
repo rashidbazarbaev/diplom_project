@@ -3,19 +3,26 @@ package main
 import (
 	"context"
 	"diplom/internal/collector"
+	"diplom/internal/metrics"
+	"diplom/internal/model"
 	"diplom/internal/queue"
 	"diplom/internal/storage"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
-	apiKey := os.Getenv("CRYPTOCOMPARE_API_KEY")
+	apiKeyCrypto := os.Getenv("CRYPTOCOMPARE_API_KEY")
+	apiKeyFinnhub := os.Getenv("FINNHUB_API_KEY")
 	dbURL := os.Getenv("DATABASE_URL")
 	amqpURL := os.Getenv("RABBITMQ_URL")
 	queueName := os.Getenv("QUEUE_NAME")
+
+	metrics.Init()
 
 	repo, err := storage.NewPostgresRepo(dbURL)
 	if err != nil {
@@ -28,27 +35,35 @@ func main() {
 	}
 	defer producer.Close()
 
-	c := collector.NewCryptoCompare(apiKey, []string{"BTC", "ETH"})
+	cryptoCollector := collector.NewCryptoCompare(apiKeyCrypto, []string{"BTC", "ETH"})
+	finnhubCollector := collector.NewFinnhub(apiKeyFinnhub, []string{"AAPL", "TSLA", "NVDA"})
 
+	// Один HTTP блок со всеми эндпоинтами
 	go func() {
 		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(`{"status":"ok"}`))
 		})
+		http.Handle("/metrics", promhttp.Handler())
+
 		log.Println("HTTP сервер запущен на :8080")
 		log.Fatal(http.ListenAndServe(":8080", nil))
 	}()
 
-	runCollect(c, repo, producer)
+	runCollect(cryptoCollector, repo, producer)
+	runCollect(finnhubCollector, repo, producer)
 
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		runCollect(c, repo, producer)
+		runCollect(cryptoCollector, repo, producer)
+		runCollect(finnhubCollector, repo, producer)
 	}
 }
 
-func runCollect(c *collector.CryptoCompareCollector, repo storage.Repository, producer *queue.Producer) {
+func runCollect(c interface {
+	Fetch() ([]model.MarketData, error)
+}, repo storage.Repository, producer *queue.Producer) {
 	ctx := context.Background()
 
 	data, err := c.Fetch()
@@ -60,14 +75,19 @@ func runCollect(c *collector.CryptoCompareCollector, repo storage.Repository, pr
 	for _, d := range data {
 		if err := repo.Save(ctx, d); err != nil {
 			log.Printf("Ошибка сохранения %s: %v", d.Symbol, err)
+			metrics.CollectError.WithLabelValues(d.Source).Inc()
 			continue
 		}
 
 		if err := producer.Publish(ctx, d); err != nil {
-			log.Printf("Ошибка отправки в очередь %s: %v", d.Symbol, err)
+			log.Printf("Ошибка очереди %s: %v", d.Symbol, err)
 			continue
 		}
 
-		log.Printf("✓ %s: $%.2f — сохранено и отправлено в очередь", d.Symbol, d.Price)
+		metrics.CollectSuccess.WithLabelValues(d.Source, d.Symbol).Inc()
+		metrics.CurrentPrice.WithLabelValues(d.Source, d.Symbol).Set(d.Price)
+		metrics.QueuePublished.WithLabelValues("market_data").Inc()
+
+		log.Printf("✓ [%s] %s: $%.2f", d.Source, d.Symbol, d.Price)
 	}
 }
