@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -23,6 +24,20 @@ func main() {
 	amqpURL := os.Getenv("RABBITMQ_URL")
 	queueName := os.Getenv("QUEUE_NAME")
 	openRouterKey := os.Getenv("OPENROUTER_API_KEY")
+
+	if os.Getenv("CONSUMER_ENABLED") != "false" {
+		consumer, err := queue.NewConsumer(amqpURL, queueName, openRouterKey)
+		if err != nil {
+			log.Fatalf("Ошибка Consumer: %v", err)
+		}
+		defer consumer.Close()
+
+		go func() {
+			if err := consumer.Start(context.Background()); err != nil {
+				log.Printf("Consumer остановлен: %v", err)
+			}
+		}()
+	}
 
 	metrics.Init()
 
@@ -43,8 +58,10 @@ func main() {
 	}
 	defer consumer.Close()
 
-	cryptoCollector := collector.NewCryptoCompare(apiKeyCrypto, []string{"BTC", "ETH"})
-	finnhubCollector := collector.NewFinnhub(apiKeyFinnhub, []string{"AAPL", "TSLA", "NVDA"})
+	cryptoSymbols := strings.Split(os.Getenv("CRYPTO_SYMBOLS"), ",")
+	stockSymbols := strings.Split(os.Getenv("STOCK_SYMBOLS"), ",")
+	cryptoCollector := collector.NewCryptoCompare(apiKeyCrypto, cryptoSymbols)
+	finnhubCollector := collector.NewFinnhub(apiKeyFinnhub, stockSymbols)
 
 	h := api.NewHandler(repo, cryptoCollector, finnhubCollector)
 
