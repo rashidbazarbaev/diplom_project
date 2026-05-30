@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"diplom/internal/api"
 	"diplom/internal/collector"
 	"diplom/internal/metrics"
 	"diplom/internal/model"
@@ -21,6 +22,7 @@ func main() {
 	dbURL := os.Getenv("DATABASE_URL")
 	amqpURL := os.Getenv("RABBITMQ_URL")
 	queueName := os.Getenv("QUEUE_NAME")
+	openRouterKey := os.Getenv("OPENROUTER_API_KEY")
 
 	metrics.Init()
 
@@ -31,24 +33,42 @@ func main() {
 
 	producer, err := queue.NewProducer(amqpURL, queueName)
 	if err != nil {
-		log.Fatalf("Ошибка RabbitMQ: %v", err)
+		log.Fatalf("Ошибка Producer: %v", err)
 	}
 	defer producer.Close()
+
+	consumer, err := queue.NewConsumer(amqpURL, queueName, openRouterKey)
+	if err != nil {
+		log.Fatalf("Ошибка Consumer: %v", err)
+	}
+	defer consumer.Close()
 
 	cryptoCollector := collector.NewCryptoCompare(apiKeyCrypto, []string{"BTC", "ETH"})
 	finnhubCollector := collector.NewFinnhub(apiKeyFinnhub, []string{"AAPL", "TSLA", "NVDA"})
 
-	// Один HTTP блок со всеми эндпоинтами
+	h := api.NewHandler(repo, cryptoCollector, finnhubCollector)
+
+	// HTTP сервер
 	go func() {
 		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(`{"status":"ok"}`))
 		})
 		http.Handle("/metrics", promhttp.Handler())
+		http.HandleFunc("/api/v1/quotes", h.GetQuotes)
+		http.HandleFunc("/api/v1/collect", h.TriggerCollect)
 
 		log.Println("HTTP сервер запущен на :8080")
 		log.Fatal(http.ListenAndServe(":8080", nil))
 	}()
 
+	// Consumer в горутине
+	go func() {
+		if err := consumer.Start(context.Background()); err != nil {
+			log.Printf("Consumer остановлен: %v", err)
+		}
+	}()
+
+	// Первый сбор
 	runCollect(cryptoCollector, repo, producer)
 	runCollect(finnhubCollector, repo, producer)
 
