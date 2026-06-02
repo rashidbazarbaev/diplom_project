@@ -69,3 +69,21 @@ func (h *Handler) TriggerCollect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"status":"сбор запущен"}`))
 }
+
+// GET /api/v1/analysis?symbol=BTC
+func (h *Handler) GetAnalysis(w http.ResponseWriter, r *http.Request) {
+	symbol := r.URL.Query().Get("symbol")
+	if symbol == "" {
+		http.Error(w, `{"error":"symbol обязателен"}`, http.StatusBadRequest)
+		return
+	}
+
+	data, err := h.repo.GetAnalysis(context.Background(), symbol)
+	if err != nil {
+		http.Error(w, `{"error":"ошибка получения данных"}`, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(data)
+}

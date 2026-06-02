@@ -37,7 +37,7 @@ func main() {
 	}
 	defer producer.Close()
 
-	consumer, err := queue.NewConsumer(amqpURL, queueName, openRouterKey)
+	consumer, err := queue.NewConsumer(amqpURL, queueName, openRouterKey, repo)
 	if err != nil {
 		log.Fatalf("Ошибка Consumer: %v", err)
 	}
@@ -56,6 +56,7 @@ func main() {
 		http.Handle("/metrics", promhttp.Handler())
 		http.HandleFunc("/api/v1/quotes", h.GetQuotes)
 		http.HandleFunc("/api/v1/collect", h.TriggerCollect)
+		http.HandleFunc("/api/v1/analysis", h.GetAnalysis)
 
 		log.Println("HTTP сервер запущен на :8080")
 		log.Fatal(http.ListenAndServe(":8080", nil))

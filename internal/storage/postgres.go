@@ -85,3 +85,41 @@ func (r *PostgresRepo) GetBySymbol(ctx context.Context, symbol string) ([]model.
 
 	return result, nil
 }
+
+func (r *PostgresRepo) SaveAnalysis(ctx context.Context, a model.Analysis) error {
+	query := `
+        INSERT INTO analysis (symbol, source, price, analysis)
+        VALUES ($1, $2, $3, $4)
+    `
+	_, err := r.db.ExecContext(ctx, query, a.Symbol, a.Source, a.Price, a.Analysis)
+	if err != nil {
+		return fmt.Errorf("postgres: save analysis: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepo) GetAnalysis(ctx context.Context, symbol string) ([]model.Analysis, error) {
+	query := `
+        SELECT id, symbol, source, price, analysis, created_at
+        FROM analysis
+        WHERE symbol = $1
+        ORDER BY created_at DESC
+        LIMIT 50
+    `
+	rows, err := r.db.QueryContext(ctx, query, symbol)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: get analysis: %w", err)
+	}
+	defer rows.Close()
+
+	var result []model.Analysis
+	for rows.Next() {
+		var a model.Analysis
+		err := rows.Scan(&a.ID, &a.Symbol, &a.Source, &a.Price, &a.Analysis, &a.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: scan analysis: %w", err)
+		}
+		result = append(result, a)
+	}
+	return result, nil
+}

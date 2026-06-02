@@ -34,3 +34,12 @@ type FinnhubQuoteResponse struct {
 	PrevClose     float64 `json:"pc"`
 	ChangePercent float64 `json:"dp"`
 }
+
+type Analysis struct {
+	ID        int64     `json:"id"`
+	Symbol    string    `json:"symbol"`
+	Source    string    `json:"source"`
+	Price     float64   `json:"price"`
+	Analysis  string    `json:"analysis"`
+	CreatedAt time.Time `json:"created_at"`
+}
