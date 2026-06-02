@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"diplom/internal/model"
+	"diplom/internal/storage"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -19,9 +20,10 @@ type Consumer struct {
 	queue         string
 	openRouterKey string
 	client        *http.Client
+	repo          storage.Repository
 }
 
-func NewConsumer(amqpURL, queueName, openRouterKey string) (*Consumer, error) {
+func NewConsumer(amqpURL, queueName, openRouterKey string, repo storage.Repository) (*Consumer, error) {
 	conn, err := amqp.Dial(amqpURL)
 	if err != nil {
 		return nil, fmt.Errorf("consumer: connect: %w", err)
@@ -45,6 +47,7 @@ func NewConsumer(amqpURL, queueName, openRouterKey string) (*Consumer, error) {
 		queue:         queueName,
 		openRouterKey: openRouterKey,
 		client:        &http.Client{Timeout: 30 * time.Second},
+		repo:          repo,
 	}, nil
 }
 
@@ -88,13 +91,26 @@ func (c *Consumer) processMessage(body []byte) {
 
 	time.Sleep(3 * time.Second)
 
-	analysis, err := c.analyzeWithOpenRouter(data)
+	analysisText, err := c.analyzeWithOpenRouter(data)
 	if err != nil {
 		log.Printf("consumer: openrouter error: %v", err)
 		return
 	}
 
-	log.Printf("consumer: анализ %s:\n%s", data.Symbol, analysis)
+	log.Printf("consumer: анализ %s:\n%s", data.Symbol, analysisText)
+
+	// Сохраняем анализ в БД
+	err = c.repo.SaveAnalysis(context.Background(), model.Analysis{
+		Symbol:   data.Symbol,
+		Source:   data.Source,
+		Price:    data.Price,
+		Analysis: analysisText,
+	})
+	if err != nil {
+		log.Printf("consumer: save analysis error: %v", err)
+	} else {
+		log.Printf("consumer: анализ %s сохранён в БД", data.Symbol)
+	}
 }
 
 func (c *Consumer) analyzeWithOpenRouter(data model.MarketData) (string, error) {

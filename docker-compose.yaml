@@ -11,7 +11,7 @@ services:
       rabbitmq:
         condition: service_healthy
     restart: unless-stopped
-  
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -42,7 +42,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    
+
   prometheus:
     image: prom/prometheus:latest
     ports:
@@ -50,7 +50,18 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
 
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    depends_on:
+      - prometheus
+    volumes:
+      - grafana_data:/var/lib/grafana
+
 volumes:
   postgres_data:
-      
-
+  grafana_data:
